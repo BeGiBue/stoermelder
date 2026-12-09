@@ -79,14 +79,12 @@ ruff check . && pytest
 
 ## Release
 
-Version in `custom_components/stoermelder/manifest.json` erhöhen, dann einen annotierten Tag pushen:
+Zuerst die Version in `custom_components/stoermelder/manifest.json` erhöhen und in `main` mergen. Danach gibt es zwei Wege:
 
-```bash
-git tag -a v0.2.0 -m "Beschreibung des Releases"
-git push origin v0.2.0
-```
+- Auf GitHub unter Actions → Release → „Run workflow“ starten, optional mit einer Beschreibung. Das geht auch vom Handy. Der Tag heißt wie die Manifest-Version, also z. B. `v0.2.0`.
+- Einen annotierten Tag pushen: `git tag -a v0.2.0 -m "Beschreibung"` und `git push origin v0.2.0`. Der Tag muss zur Manifest-Version passen.
 
-Der Workflow `Release` prüft, ob Tag und Manifest-Version übereinstimmen, und veröffentlicht das Release mit dem Tag-Text als Beschreibung. Ohne Tag-Text erzeugt GitHub die Notizen aus den Pull Requests.
+Gibt es das Release schon, macht der Workflow nichts. Ohne Beschreibung erzeugt GitHub die Notizen aus den Pull Requests.
 
 ## Lizenz
 
