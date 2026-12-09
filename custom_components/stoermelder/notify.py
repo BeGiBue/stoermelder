@@ -62,7 +62,10 @@ class Notifier:
         self.hass = hass
         self.coordinator = coordinator
         self.store = coordinator.store
-        self._buffer: dict[str, Issue] = {}
+        # Nur Schlüssel: beim Senden zählt der aktuelle Stand der Meldung.
+        self._buffer: dict[str, None] = {}
+        # Gebündelte Nachrichten, deren Inhalt sich geändert hat.
+        self._dirty_tags: set[str] = set()
         self._flush_unsub: CALLBACK_TYPE | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
 
@@ -70,7 +73,7 @@ class Notifier:
 
     @callback
     def async_start(self) -> None:
-        """Aktionen abonnieren, Tageszusammenfassung planen, ggf. nachholen."""
+        """Aktionen abonnieren, Zusammenfassung planen, Verpasstes nachholen."""
         self._unsubs.append(
             self.hass.bus.async_listen(EVENT_ACTION, self._handle_action)
         )
@@ -86,6 +89,7 @@ class Notifier:
                 second=digest_at.second,
             )
         )
+        self._resend_unnotified()
         last = self.store.data["last_digest"]
         last_dt = dt_util.parse_datetime(last) if last else None
         if last_dt is None:
@@ -94,15 +98,28 @@ class Notifier:
             self.send_digest()
 
     @callback
+    def _resend_unnotified(self) -> None:
+        """Aktive Sofort-Meldungen ohne Nachricht melden.
+
+        Das betrifft Meldungen, deren Stummschaltung abgelaufen ist, während HA
+        aus war, und Meldungen, die beim Stoppen noch im Sammelfenster lagen.
+        """
+        for key, issue in self.coordinator.issues.items():
+            if issue.category in IMMEDIATE_CATEGORIES and not self.coordinator.is_quiet(
+                key
+            ):
+                self.on_new(issue)
+
+    @callback
     def async_stop(self) -> None:
-        """Listener beenden; ausstehende Sofort-Meldungen noch senden."""
+        """Listener beenden; ausstehende Nachrichten noch senden."""
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
         if self._flush_unsub is not None:
             self._flush_unsub()
             self._flush_unsub = None
-        if self._buffer:
+        if self._buffer or self._dirty_tags:
             self._flush()
 
     # ------------------------------------------------------------------ Einstieg vom Koordinator
@@ -112,36 +129,49 @@ class Notifier:
         """Neue aktive Meldung."""
         if issue.category not in IMMEDIATE_CATEGORIES:
             return
-        if self.coordinator.is_muted(issue.key):
+        if self.coordinator.is_quiet(issue.key):
             return
         if self.store.tag_for_key(issue.key) is not None:
             return
-        self._buffer[issue.key] = issue
-        if self._flush_unsub is None:
-            self._flush_unsub = async_call_later(
-                self.hass, BATCH_WINDOW_SECONDS, self._flush_later
-            )
+        self._buffer[issue.key] = None
+        self._schedule_flush()
 
     @callback
     def on_resolved(self, issue: Issue, was_muted: bool) -> None:
-        """Meldung behoben."""
-        if self._buffer.pop(issue.key, None) is not None:
+        """Meldung behoben: Entwarnung, bei Bündeln erst wenn alle behoben sind."""
+        if issue.key in self._buffer:
+            del self._buffer[issue.key]
             return
-        tag = self.store.tag_for_key(issue.key)
-        if tag is None:
+        if (tag := self.store.tag_for_key(issue.key)) is None:
             return
-        remaining = self._remove_from_message(tag, issue.key)
-        if remaining:
-            self._send_bundle(tag, remaining)
-        elif not was_muted:
-            owner = issue.integration_title or issue.domain or ""
-            if tag == f"{DOMAIN}_{short_hash(issue.key)}":
-                title, message = f"Behoben: {issue.title}", owner
-            else:
-                label = CATEGORY_LABELS[issue.category]
-                title = f"Behoben: {label} {owner}".strip()
-                message = "Alle Meldungen sind behoben."
-            self._send(title=title, message=message, data={"tag": tag})
+        if self._remove_from_message(tag, issue.key):
+            self._mark_dirty(tag)
+            return
+        self._dirty_tags.discard(tag)
+        if was_muted:
+            return
+        owner = issue.integration_title or issue.domain or ""
+        if tag == f"{DOMAIN}_{short_hash(issue.key)}":
+            title, message = f"Behoben: {issue.title}", owner
+        else:
+            label = CATEGORY_LABELS[issue.category]
+            title = f"Behoben: {label} {owner}".strip()
+            message = "Alle Meldungen sind behoben."
+        self._send(title=title, message=message, data={"tag": tag})
+
+    @callback
+    def on_withdrawn(self, issue: Issue) -> None:
+        """Nicht mehr zuständig: Nachricht ohne Entwarnung entfernen."""
+        if issue.key in self._buffer:
+            del self._buffer[issue.key]
+            return
+        if (tag := self.store.tag_for_key(issue.key)) is None:
+            return
+        if self._remove_from_message(tag, issue.key):
+            self._mark_dirty(tag)
+            return
+        self._dirty_tags.discard(tag)
+        self._clear(tag)
 
     @callback
     def on_muted(self, keys: list[str]) -> None:
@@ -153,13 +183,25 @@ class Notifier:
                 self._remove_from_message(tag, key)
                 touched.add(tag)
         for tag in touched:
-            remaining = self.store.data["messages"].get(tag)
-            if remaining:
-                self._send_bundle(tag, remaining)
+            if self.store.data["messages"].get(tag):
+                self._mark_dirty(tag)
             else:
+                self._dirty_tags.discard(tag)
                 self._clear(tag)
 
     # ------------------------------------------------------------------ Bündeln und Senden
+
+    @callback
+    def _schedule_flush(self) -> None:
+        if self._flush_unsub is None:
+            self._flush_unsub = async_call_later(
+                self.hass, BATCH_WINDOW_SECONDS, self._flush_later
+            )
+
+    @callback
+    def _mark_dirty(self, tag: str) -> None:
+        self._dirty_tags.add(tag)
+        self._schedule_flush()
 
     @callback
     def _flush_later(self, _now: datetime) -> None:
@@ -168,7 +210,18 @@ class Notifier:
 
     @callback
     def _flush(self) -> None:
-        issues = list(self._buffer.values())
+        # Geänderte Bündel still aktualisieren
+        for tag in sorted(self._dirty_tags):
+            if keys := self.store.data["messages"].get(tag):
+                self._send_bundle(tag, keys, quiet=True)
+        self._dirty_tags.clear()
+
+        issues = [
+            issue
+            for key in self._buffer
+            if (issue := self.coordinator.issues.get(key)) is not None
+            and not self.coordinator.is_quiet(key)
+        ]
         self._buffer.clear()
         groups: dict[tuple[str, str], list[Issue]] = {}
         for issue in issues:
@@ -227,7 +280,7 @@ class Notifier:
         )
 
     @callback
-    def _send_bundle(self, tag: str, keys: list[str]) -> None:
+    def _send_bundle(self, tag: str, keys: list[str], quiet: bool = False) -> None:
         issues = [i for k in keys if (i := self.coordinator.issues.get(k)) is not None]
         if not issues:
             return
@@ -240,10 +293,15 @@ class Notifier:
             headline = f"{len(issues)} Meldungen"
         names = ", ".join(i.title for i in issues[:3])
         more = " …" if len(issues) > 3 else ""
+        data: dict[str, Any] = {"tag": tag, "actions": self._actions(tag)}
+        if quiet:
+            # Aktualisierung einer bestehenden Nachricht: ohne Ton und Vibration
+            data["alert_once"] = True
+            data["push"] = {"interruption-level": "passive"}
         self._send(
             title=f"{label}: {owner}" if owner else label,
             message=f"{headline}: {names}{more}",
-            data={"tag": tag, "actions": self._actions(tag)},
+            data=data,
         )
 
     @callback
@@ -318,7 +376,8 @@ class Notifier:
             parts.append(f"{len(updates)} {word}")
         for group in (battery, updates):
             for issue in group[:DIGEST_ITEMS_PER_CATEGORY]:
-                lines.append(f"• {issue.title}")
+                suffix = f" ({issue.detail})" if issue.detail else ""
+                lines.append(f"• {issue.title}{suffix}")
             if len(group) > DIGEST_ITEMS_PER_CATEGORY:
                 lines.append(
                     f"• … und {len(group) - DIGEST_ITEMS_PER_CATEGORY} weitere"

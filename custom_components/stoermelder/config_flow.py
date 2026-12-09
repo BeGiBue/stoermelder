@@ -50,10 +50,11 @@ from .const import (
     DOMAIN,
     NAME,
 )
+from .util import is_watchable
 
 
 def _entry_options(hass: HomeAssistant) -> list[SelectOptionDict]:
-    entries = [e for e in hass.config_entries.async_entries() if e.domain != DOMAIN]
+    entries = [e for e in hass.config_entries.async_entries() if is_watchable(e)]
     entries.sort(key=lambda e: (e.title.lower(), e.domain))
     return [
         SelectOptionDict(value=e.entry_id, label=f"{e.title} ({e.domain})")
@@ -115,7 +116,7 @@ def _with_declined(hass: HomeAssistant, options: dict[str, Any]) -> dict[str, An
     options[CONF_DECLINED_ENTRIES] = sorted(
         e.entry_id
         for e in hass.config_entries.async_entries()
-        if e.domain != DOMAIN and e.entry_id not in selected
+        if is_watchable(e) and e.entry_id not in selected
     )
     return options
 

@@ -10,6 +10,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.start import async_at_started
@@ -107,5 +108,8 @@ async def async_unload_entry(
 async def async_remove_entry(
     hass: HomeAssistant, entry: StoermelderConfigEntry
 ) -> None:
-    """Beim Löschen auch die Store-Datei entfernen."""
+    """Beim Löschen Store-Datei und offene Nachfragen entfernen."""
     await StoermelderStore(hass).async_remove()
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain == DOMAIN:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)

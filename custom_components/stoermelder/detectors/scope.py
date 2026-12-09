@@ -30,6 +30,7 @@ class ScopeResolver:
         self.entry = entry
         self.entities: dict[str, frozenset[Category]] = {}
         self._by_entry: dict[str, set[str]] = {}
+        self._entry_of: dict[str, str] = {}
 
     @callback
     def rebuild(self, selected: set[str], excluded_devices: set[str]) -> None:
@@ -39,6 +40,7 @@ class ScopeResolver:
         confirmed = set(self.entry.options.get(CONF_UPDATE_SOURCES, []))
         entities: dict[str, frozenset[Category]] = {}
         by_entry: dict[str, set[str]] = {}
+        entry_of: dict[str, str] = {}
         for reg_entry in ent_reg.entities.values():
             categories = self._categories(
                 reg_entry, selected, excluded_devices, confirmed, dev_reg
@@ -50,12 +52,18 @@ class ScopeResolver:
                 by_entry.setdefault(reg_entry.config_entry_id, set()).add(
                     reg_entry.entity_id
                 )
+                entry_of[reg_entry.entity_id] = reg_entry.config_entry_id
         self.entities = entities
         self._by_entry = by_entry
+        self._entry_of = entry_of
 
     def entities_of_entry(self, entry_id: str) -> set[str]:
         """Überwachte Entitäten eines Config Entries."""
         return set(self._by_entry.get(entry_id, set()))
+
+    def entry_of(self, entity_id: str) -> str | None:
+        """Config Entry einer überwachten Entität."""
+        return self._entry_of.get(entity_id)
 
     def _categories(
         self,

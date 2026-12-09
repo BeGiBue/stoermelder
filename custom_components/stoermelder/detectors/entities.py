@@ -98,8 +98,8 @@ def evaluate(
                 issue = Issue(
                     category=Category.BATTERY,
                     ref=entity_id,
-                    title=f"Batterie {name}: {level:g} %",
-                    detail=f"unter {coordinator.battery_threshold:g} %",
+                    title=f"Batterie schwach: {name}",
+                    detail=f"{level:g} %",
                     link=link,
                     **base,
                 )
