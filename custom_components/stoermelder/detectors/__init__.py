@@ -1,0 +1,1 @@
+"""Detektoren je Kategorie."""

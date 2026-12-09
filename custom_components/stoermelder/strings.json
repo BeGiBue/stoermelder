@@ -1,0 +1,147 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose integrations",
+        "description": "Which integrations should Störmelder watch? New integrations are offered later under Repairs.",
+        "data": {
+          "entries": "Integrations"
+        }
+      },
+      "notify": {
+        "title": "Notifications",
+        "description": "Push notifications are sent through the Companion app. The dashboard path is where the “Open Home Assistant” button leads; put the Störmelder badge there.",
+        "data": {
+          "notify_services": "Notification services",
+          "digest_time": "Daily summary time",
+          "dashboard_path": "Dashboard path"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Störmelder is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Störmelder",
+        "menu_options": {
+          "entries": "Integrations",
+          "devices": "Exclude devices",
+          "thresholds": "Thresholds",
+          "updates": "Update sources",
+          "notify": "Notifications"
+        }
+      },
+      "entries": {
+        "title": "Integrations",
+        "data": {
+          "entries": "Watched integrations"
+        }
+      },
+      "devices": {
+        "title": "Exclude devices",
+        "description": "No reports for these devices.",
+        "data": {
+          "excluded_devices": "Excluded devices"
+        }
+      },
+      "thresholds": {
+        "title": "Thresholds",
+        "data": {
+          "unavailable_minutes": "Unavailable delay",
+          "battery_threshold": "Battery threshold"
+        },
+        "data_description": {
+          "unavailable_minutes": "How long an entity must be unavailable before it is reported.",
+          "battery_threshold": "Below this level a battery counts as low."
+        }
+      },
+      "updates": {
+        "title": "Update sources",
+        "data": {
+          "update_core": "Home Assistant Core, OS and Supervisor",
+          "update_addons": "Add-ons",
+          "update_hacs": "HACS components",
+          "update_firmware": "Device firmware of watched integrations",
+          "update_sources": "Sensors counting available updates"
+        },
+        "data_description": {
+          "update_sources": "A value above 0 counts as an available update, e.g. TouchKio system packages."
+        }
+      },
+      "notify": {
+        "title": "Notifications",
+        "data": {
+          "notify_services": "Notification services",
+          "digest_time": "Daily summary time",
+          "dashboard_path": "Dashboard path"
+        }
+      }
+    }
+  },
+  "issues": {
+    "new_integration": {
+      "title": "New integration: {title}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Watch {title}?",
+            "description": "The integration {title} ({domain}) is new. Should Störmelder watch it?",
+            "menu_options": {
+              "accept": "Watch",
+              "decline": "Don't watch"
+            }
+          }
+        },
+        "abort": {
+          "not_configured": "Störmelder is not set up."
+        }
+      }
+    },
+    "update_source": {
+      "title": "Possible update sensor: {name}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "Use {name} as update source?",
+            "description": "The sensor {entity_id} looks like it counts available updates. Report a value above 0 as an update?",
+            "menu_options": {
+              "accept": "Yes, use as update source",
+              "decline": "No"
+            }
+          }
+        },
+        "abort": {
+          "not_configured": "Störmelder is not set up."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total": {
+        "name": "Open problems"
+      },
+      "integration": {
+        "name": "Integrations"
+      },
+      "problem": {
+        "name": "Device faults"
+      },
+      "repair": {
+        "name": "Repairs"
+      },
+      "unavailable": {
+        "name": "Unavailable"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "update": {
+        "name": "Updates"
+      }
+    }
+  }
+}
