@@ -26,6 +26,7 @@ from .const import (
     ISSUE_UPDATE_SOURCE,
     UPDATE_SENSOR_PATTERN,
 )
+from .util import is_watchable
 
 _PATTERN = re.compile(UPDATE_SENSOR_PATTERN, re.IGNORECASE)
 _EXCLUDED_DEVICE_CLASSES = frozenset({"timestamp", "date"})
@@ -125,9 +126,7 @@ class Discovery:
             options.get(CONF_DECLINED_ENTRIES, [])
         )
         for config_entry in self.hass.config_entries.async_entries():
-            if config_entry.domain == DOMAIN or config_entry.entry_id in known:
-                continue
-            if config_entry.disabled_by is not None:
+            if not is_watchable(config_entry) or config_entry.entry_id in known:
                 continue
             wanted[f"{ISSUE_NEW_INTEGRATION}{config_entry.entry_id}"] = (
                 "new_integration",

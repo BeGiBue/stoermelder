@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
@@ -13,7 +12,7 @@ from homeassistant.config_entries import (
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import (
     CALLBACK_TYPE,
     Event,
@@ -36,6 +35,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_BATTERY_THRESHOLD,
+    CONF_DECLINED_ENTRIES,
     CONF_ENTRIES,
     CONF_EXCLUDED_DEVICES,
     CONF_UNAVAILABLE_MINUTES,
@@ -61,6 +61,10 @@ if TYPE_CHECKING:
     from .notify import Notifier
 
 _LOGGER = logging.getLogger(__name__)
+
+# Ab wann die Wartezeit für „nicht verfügbar“ zählt: der erste Start in diesem
+# HA-Lauf, nicht jedes Neuladen nach einer Optionsänderung.
+DATA_FIRST_START = f"{DOMAIN}_first_start"
 
 ENTITY_CATEGORIES = (
     Category.PROBLEM,
@@ -91,8 +95,8 @@ class StoermelderCoordinator:
         self._scan_seen: set[str] | None = None
         self._dirty = False
         self._rescan_unsub: CALLBACK_TYPE | None = None
-        self._extra_listeners: list[Callable[[], None]] = []
         self._translations_requested: set[str] = set()
+        store.issues_provider = self._issues_for_storage
 
     # ------------------------------------------------------------------ Optionen
 
@@ -135,7 +139,7 @@ class StoermelderCoordinator:
         for data in self.store.data["issues"].values():
             if (issue := Issue.from_storage(data)) is not None:
                 self.issues[issue.key] = issue
-        for key in list(self.store.data["muted"]):
+        for key in self.store.muted_keys():
             self._schedule_mute_expiry(key)
 
     async def async_start(self) -> None:
@@ -143,7 +147,7 @@ class StoermelderCoordinator:
         if self.started:
             return
         self.started = True
-        self._start_time = dt_util.utcnow()
+        self._start_time = self.hass.data.setdefault(DATA_FIRST_START, dt_util.utcnow())
         hass = self.hass
         self._unsubs.append(
             hass.bus.async_listen(
@@ -176,13 +180,6 @@ class StoermelderCoordinator:
             )
         )
         self.async_full_scan()
-        for listener in self._extra_listeners:
-            listener()
-
-    @callback
-    def async_on_started(self, listener: Callable[[], None]) -> None:
-        """Weitere Komponente nach dem Start benachrichtigen."""
-        self._extra_listeners.append(listener)
 
     async def async_shutdown(self) -> None:
         """Alle Listener und Timer beenden, Zustand speichern."""
@@ -199,7 +196,6 @@ class StoermelderCoordinator:
         if self._rescan_unsub:
             self._rescan_unsub()
             self._rescan_unsub = None
-        self._persist_issues()
         await self.store.async_save_now()
 
     # ------------------------------------------------------------------ Prüfen
@@ -220,13 +216,27 @@ class StoermelderCoordinator:
         finally:
             self._scan_seen = None
         for key in stale:
-            self._clear(key)
-        # Timer für Entitäten, die nicht mehr überwacht werden
+            issue = self.issues.get(key)
+            if issue is not None:
+                # Nicht mehr im Zuständigkeitsbereich: zurückziehen, nicht „behoben“.
+                self._clear(key, silent=self._out_of_scope(issue))
         for entity_id in list(self._pending_unavailable):
             if entity_id not in self.scope.entities:
                 self._pending_unavailable.pop(entity_id)()
         if self._dirty or stale:
             self._changed()
+
+    def _out_of_scope(self, issue: Issue) -> bool:
+        """True, wenn Störmelder für diese Meldung nicht mehr zuständig ist."""
+        if issue.category is Category.INTEGRATION:
+            return issue.entry_id not in self.selected_entries
+        if issue.category is Category.REPAIR:
+            return issue.domain not in repair_detector.watched_domains(self)
+        if issue.entity_id is None:
+            return True
+        return issue.category not in self.scope.entities.get(
+            issue.entity_id, frozenset()
+        )
 
     @callback
     def _schedule_full_scan(self) -> None:
@@ -245,11 +255,14 @@ class StoermelderCoordinator:
     def _evaluate_config_entry(self, entry_id: str) -> None:
         key = f"{Category.INTEGRATION}:{entry_id}"
         config_entry = self.hass.config_entries.async_get_entry(entry_id)
-        issue = (
-            integration_detector.evaluate(self.hass, config_entry)
-            if config_entry is not None and entry_id in self.selected_entries
-            else None
-        )
+        if config_entry is None or entry_id not in self.selected_entries:
+            self._clear(key, silent=True)
+            return
+        if config_entry.state in integration_detector.TRANSIENT_STATES:
+            # Neuversuch oder Neuladen läuft: bisherigen Befund behalten.
+            self._keep(key)
+            return
+        issue = integration_detector.evaluate(self.hass, config_entry)
         if issue is None:
             self._clear(key)
         else:
@@ -258,7 +271,13 @@ class StoermelderCoordinator:
     @callback
     def _evaluate_entity(self, entity_id: str) -> None:
         categories = self.scope.entities.get(entity_id, frozenset())
-        state = self.hass.states.get(entity_id) if categories else None
+        if not categories:
+            if (cancel := self._pending_unavailable.pop(entity_id, None)) is not None:
+                cancel()
+            for category in ENTITY_CATEGORIES:
+                self._clear(f"{category}:{entity_id}", silent=True)
+            return
+        state = self.hass.states.get(entity_id)
         found = (
             entity_detector.evaluate(self, entity_id, state, categories)
             if state is not None
@@ -266,8 +285,10 @@ class StoermelderCoordinator:
         )
         for category in ENTITY_CATEGORIES:
             key = f"{category}:{entity_id}"
-            if category is Category.UNAVAILABLE:
-                self._handle_unavailable(entity_id, key, found.get(category))
+            if category not in categories:
+                self._clear(key, silent=True)
+            elif category is Category.UNAVAILABLE:
+                self._handle_unavailable(entity_id, key, state, found.get(category))
             elif (issue := found.get(category)) is not None:
                 self._report(issue)
             else:
@@ -275,8 +296,20 @@ class StoermelderCoordinator:
 
     @callback
     def _handle_unavailable(
-        self, entity_id: str, key: str, issue: Issue | None
+        self, entity_id: str, key: str, state: Any, issue: Issue | None
     ) -> None:
+        if (
+            issue is None
+            and state is not None
+            and state.state == STATE_UNAVAILABLE
+            and not self.entry_is_loaded(self.scope.entry_of(entity_id))
+        ):
+            # Die Integration lädt gerade neu oder ist ausgefallen: Die Entität ist
+            # weiterhin nicht verfügbar, nur meldet das jetzt die Integration.
+            if (cancel := self._pending_unavailable.pop(entity_id, None)) is not None:
+                cancel()
+            self._keep(key)
+            return
         if issue is None:
             if (cancel := self._pending_unavailable.pop(entity_id, None)) is not None:
                 cancel()
@@ -287,7 +320,7 @@ class StoermelderCoordinator:
             return
         if entity_id in self._pending_unavailable:
             return
-        # Die Wartezeit zählt ab der Zustandsänderung, frühestens ab dem Start.
+        # Die Wartezeit zählt ab der Zustandsänderung, frühestens ab dem HA-Start.
         counted_from = max(issue.since, self._start_time)
         remaining = self.unavailable_delay - (dt_util.utcnow() - counted_from)
         remaining_s = max(remaining.total_seconds(), 0)
@@ -296,10 +329,10 @@ class StoermelderCoordinator:
         def _due(_now: datetime) -> None:
             self._pending_unavailable.pop(entity_id, None)
             categories = self.scope.entities.get(entity_id, frozenset())
-            state = self.hass.states.get(entity_id)
-            if state is None or Category.UNAVAILABLE not in categories:
+            current_state = self.hass.states.get(entity_id)
+            if current_state is None or Category.UNAVAILABLE not in categories:
                 return
-            found = entity_detector.evaluate(self, entity_id, state, categories)
+            found = entity_detector.evaluate(self, entity_id, current_state, categories)
             if (current := found.get(Category.UNAVAILABLE)) is not None:
                 self._report(current)
 
@@ -312,12 +345,10 @@ class StoermelderCoordinator:
         found = repair_detector.collect(self)
         for issue in found.values():
             self._report(issue)
-        for key in [
-            key
-            for key, issue in self.issues.items()
-            if issue.category is Category.REPAIR and key not in found
-        ]:
-            self._clear(key)
+        watched = repair_detector.watched_domains(self)
+        for key, issue in list(self.issues.items()):
+            if issue.category is Category.REPAIR and key not in found:
+                self._clear(key, silent=issue.domain not in watched)
 
     @callback
     def async_load_translations(self, domains: set[str]) -> None:
@@ -358,8 +389,23 @@ class StoermelderCoordinator:
                 for entity_id in self.scope.entities_of_entry(config_entry.entry_id):
                     self._evaluate_entity(entity_id)
             return
-        # Hinzugefügt oder entfernt: Zuständigkeiten neu berechnen
+        if change is ConfigEntryChange.REMOVED:
+            self._forget_entry(config_entry.entry_id)
         self._schedule_full_scan()
+
+    @callback
+    def _forget_entry(self, entry_id: str) -> None:
+        """Gelöschte Integration aus den Optionen nehmen (lädt Störmelder neu)."""
+        options = dict(self.entry.options)
+        changed = False
+        for option in (CONF_ENTRIES, CONF_DECLINED_ENTRIES):
+            values = list(options.get(option, []))
+            if entry_id in values:
+                values.remove(entry_id)
+                options[option] = values
+                changed = True
+        if changed:
+            self.hass.config_entries.async_update_entry(self.entry, options=options)
 
     @callback
     def _handle_flow_changed(self, _event: str, _flow_id: str) -> None:
@@ -388,6 +434,12 @@ class StoermelderCoordinator:
     # ------------------------------------------------------------------ Grundoperationen
 
     @callback
+    def _keep(self, key: str) -> None:
+        """Bestehende Meldung unverändert lassen (zählt im Scan als gesehen)."""
+        if self._scan_seen is not None and key in self.issues:
+            self._scan_seen.add(key)
+
+    @callback
     def _report(self, issue: Issue) -> None:
         key = issue.key
         if self._scan_seen is not None:
@@ -405,14 +457,24 @@ class StoermelderCoordinator:
             self.notifier.on_new(issue)
 
     @callback
-    def _clear(self, key: str) -> None:
+    def _clear(self, key: str, silent: bool = False) -> None:
+        """Meldung entfernen.
+
+        silent: Störmelder ist nicht mehr zuständig (abgewählt, ausgeschlossen,
+        entfernt). Dann wird die Push-Nachricht nur gelöscht, ohne „Behoben“.
+        Eine Stummschaltung bleibt bis zu ihrem Ablauf bestehen, damit ein
+        flatterndes Problem stumm bleibt.
+        """
         issue = self.issues.pop(key, None)
         if issue is None:
             return
         was_muted = self.store.muted_until(key) is not None
-        self._cancel_mute(key)
         self._changed()
-        if self.notifier is not None:
+        if self.notifier is None:
+            return
+        if silent:
+            self.notifier.on_withdrawn(issue)
+        else:
             self.notifier.on_resolved(issue, was_muted)
 
     @callback
@@ -420,15 +482,11 @@ class StoermelderCoordinator:
         if self._scan_seen is not None:
             self._dirty = True
             return
-        self._persist_issues()
+        self.store.schedule_save()
         async_dispatcher_send(self.hass, SIGNAL_ISSUES_UPDATED)
 
-    @callback
-    def _persist_issues(self) -> None:
-        self.store.data["issues"] = {
-            key: issue.as_storage() for key, issue in self.issues.items()
-        }
-        self.store.schedule_save()
+    def _issues_for_storage(self) -> dict[str, dict[str, Any]]:
+        return {key: issue.as_storage() for key, issue in self.issues.items()}
 
     # ------------------------------------------------------------------ Stummschalten
 
@@ -464,6 +522,7 @@ class StoermelderCoordinator:
         if (cancel := self._mute_timers.pop(key, None)) is not None:
             cancel()
         if until is None:
+            self.store.clear_muted(key)
             return
 
         @callback

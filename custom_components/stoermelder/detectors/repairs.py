@@ -15,15 +15,28 @@ if TYPE_CHECKING:
 
 ALWAYS_WATCHED = frozenset({"homeassistant"})
 _IGNORED = frozenset({DOMAIN})
+# Re-Auth meldet bereits die Kategorie „Integration“.
+_COVERED_ELSEWHERE = frozenset({"config_entry_reauth"})
+
+
+def _entries_by_domain(coordinator: StoermelderCoordinator) -> dict[str, list]:
+    hass = coordinator.hass
+    result: dict[str, list] = {}
+    for entry_id in coordinator.selected_entries:
+        if (entry := hass.config_entries.async_get_entry(entry_id)) is not None:
+            result.setdefault(entry.domain, []).append(entry)
+    return result
+
+
+def watched_domains(coordinator: StoermelderCoordinator) -> set[str]:
+    """Domains, deren Repairs-Einträge gemeldet werden."""
+    return set(_entries_by_domain(coordinator)) | ALWAYS_WATCHED
 
 
 def collect(coordinator: StoermelderCoordinator) -> dict[str, Issue]:
     """Alle relevanten Repairs-Einträge als Meldungen."""
     hass = coordinator.hass
-    entries_by_domain: dict[str, list] = {}
-    for entry_id in coordinator.selected_entries:
-        if (entry := hass.config_entries.async_get_entry(entry_id)) is not None:
-            entries_by_domain.setdefault(entry.domain, []).append(entry)
+    entries_by_domain = _entries_by_domain(coordinator)
     watched = set(entries_by_domain) | ALWAYS_WATCHED
 
     found: dict[str, Issue] = {}
@@ -33,6 +46,8 @@ def collect(coordinator: StoermelderCoordinator) -> dict[str, Issue]:
         if domain in _IGNORED or owner not in watched:
             continue
         if not entry.active or entry.dismissed_version is not None:
+            continue
+        if entry.translation_key in _COVERED_ELSEWHERE:
             continue
         title = _title(hass, domain, entry, missing_translations)
         config_entries = entries_by_domain.get(owner, [])

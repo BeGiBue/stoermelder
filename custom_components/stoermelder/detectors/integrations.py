@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 
 from ..const import Category
 from ..models import Issue
+from ..util import is_watchable
 
 STATE_TEXT: dict[ConfigEntryState, str] = {
     ConfigEntryState.SETUP_ERROR: "Einrichtung fehlgeschlagen",
@@ -16,25 +17,27 @@ STATE_TEXT: dict[ConfigEntryState, str] = {
     ConfigEntryState.NOT_LOADED: "Nicht geladen",
 }
 
+# Zwischenzustände bei jedem Neuversuch und Neuladen: am Befund ändert sich nichts.
+TRANSIENT_STATES = frozenset(
+    {ConfigEntryState.SETUP_IN_PROGRESS, ConfigEntryState.UNLOAD_IN_PROGRESS}
+)
+
 
 def evaluate(hass: HomeAssistant, entry: ConfigEntry) -> Issue | None:
     """Meldung für einen Config Entry oder None."""
-    if entry.disabled_by is not None:
+    if not is_watchable(entry):
         return None
-    text: str | None = None
     if any(entry.async_get_active_flows(hass, {SOURCE_REAUTH})):
         text = "Neue Anmeldung nötig"
     elif entry.state in STATE_TEXT:
         text = STATE_TEXT[entry.state]
-        if entry.reason:
-            text = f"{text}: {entry.reason}"
-    if text is None:
+    else:
         return None
     return Issue(
         category=Category.INTEGRATION,
         ref=entry.entry_id,
-        title=f"{entry.title}: {text.split(':')[0]}",
-        detail=text,
+        title=f"{entry.title}: {text}",
+        detail=entry.reason or "",
         entry_id=entry.entry_id,
         domain=entry.domain,
         integration_title=entry.title,

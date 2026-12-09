@@ -138,15 +138,25 @@ async def test_many_unavailable_are_bundled(
     assert messages[0]["message"].startswith("5 Entitäten nicht verfügbar")
     tag = messages[0]["data"]["tag"]
 
-    # Eine kommt zurück: Nachricht wird mit neuer Anzahl ersetzt
+    # Eine kommt zurück: nach dem Sammelfenster eine stille Aktualisierung
+    count = len(notify_calls)
     hass.states.async_set(entity_ids[0], "1")
     await hass.async_block_till_done()
-    assert notify_calls[-1].data["data"]["tag"] == tag
-    assert notify_calls[-1].data["message"].startswith("4 Entitäten")
+    assert len(notify_calls) == count
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+    assert len(notify_calls) == count + 1
+    update = notify_calls[-1].data
+    assert update["data"]["tag"] == tag
+    assert update["message"].startswith("4 Entitäten")
+    assert update["data"]["alert_once"] is True
 
+    # Alle übrigen kommen zurück: genau eine Entwarnung
+    count = len(notify_calls)
     for entity_id in entity_ids[1:]:
         hass.states.async_set(entity_id, "1")
     await hass.async_block_till_done()
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+    assert len(notify_calls) == count + 1
     assert notify_calls[-1].data["title"].startswith("Behoben:")
     assert notify_calls[-1].data["message"] == "Alle Meldungen sind behoben."
 
