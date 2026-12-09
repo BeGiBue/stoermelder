@@ -1,0 +1,147 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Integrationen wählen",
+        "description": "Welche Integrationen soll Störmelder überwachen? Neue Integrationen fragt Störmelder später unter Reparaturen nach.",
+        "data": {
+          "entries": "Integrationen"
+        }
+      },
+      "notify": {
+        "title": "Benachrichtigung",
+        "description": "Push-Nachrichten gehen über die Companion App. Der Dashboard-Pfad ist das Ziel des Buttons „Home Assistant öffnen“; dort sollte der Störmelder-Badge liegen.",
+        "data": {
+          "notify_services": "Benachrichtigungsdienste",
+          "digest_time": "Uhrzeit der Tageszusammenfassung",
+          "dashboard_path": "Dashboard-Pfad"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Störmelder ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Störmelder",
+        "menu_options": {
+          "entries": "Integrationen",
+          "devices": "Geräte ausschließen",
+          "thresholds": "Schwellen",
+          "updates": "Update-Quellen",
+          "notify": "Benachrichtigung"
+        }
+      },
+      "entries": {
+        "title": "Integrationen",
+        "data": {
+          "entries": "Überwachte Integrationen"
+        }
+      },
+      "devices": {
+        "title": "Geräte ausschließen",
+        "description": "Für diese Geräte gibt es keine Meldungen.",
+        "data": {
+          "excluded_devices": "Ausgeschlossene Geräte"
+        }
+      },
+      "thresholds": {
+        "title": "Schwellen",
+        "data": {
+          "unavailable_minutes": "Wartezeit „nicht verfügbar“",
+          "battery_threshold": "Batterie-Schwelle"
+        },
+        "data_description": {
+          "unavailable_minutes": "So lange muss eine Entität nicht verfügbar sein, bevor sie gemeldet wird.",
+          "battery_threshold": "Darunter gilt eine Batterie als schwach."
+        }
+      },
+      "updates": {
+        "title": "Update-Quellen",
+        "data": {
+          "update_core": "Home Assistant Core, OS und Supervisor",
+          "update_addons": "Add-ons",
+          "update_hacs": "HACS-Komponenten",
+          "update_firmware": "Geräte-Firmware der überwachten Integrationen",
+          "update_sources": "Sensoren, die verfügbare Updates zählen"
+        },
+        "data_description": {
+          "update_sources": "Ein Wert über 0 gilt als verfügbares Update, z. B. die Systempakete von TouchKio."
+        }
+      },
+      "notify": {
+        "title": "Benachrichtigung",
+        "data": {
+          "notify_services": "Benachrichtigungsdienste",
+          "digest_time": "Uhrzeit der Tageszusammenfassung",
+          "dashboard_path": "Dashboard-Pfad"
+        }
+      }
+    }
+  },
+  "issues": {
+    "new_integration": {
+      "title": "Neue Integration: {title}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{title} überwachen?",
+            "description": "Die Integration {title} ({domain}) ist neu. Soll Störmelder sie überwachen?",
+            "menu_options": {
+              "accept": "Überwachen",
+              "decline": "Nicht überwachen"
+            }
+          }
+        },
+        "abort": {
+          "not_configured": "Störmelder ist nicht eingerichtet."
+        }
+      }
+    },
+    "update_source": {
+      "title": "Möglicher Update-Sensor: {name}",
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "{name} als Update-Quelle?",
+            "description": "Der Sensor {entity_id} sieht aus, als zähle er verfügbare Updates. Soll ein Wert über 0 als Update gemeldet werden?",
+            "menu_options": {
+              "accept": "Ja, als Update-Quelle verwenden",
+              "decline": "Nein"
+            }
+          }
+        },
+        "abort": {
+          "not_configured": "Störmelder ist nicht eingerichtet."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "total": {
+        "name": "Offene Probleme"
+      },
+      "integration": {
+        "name": "Integrationen"
+      },
+      "problem": {
+        "name": "Gerätefehler"
+      },
+      "repair": {
+        "name": "Reparaturen"
+      },
+      "unavailable": {
+        "name": "Nicht verfügbar"
+      },
+      "battery": {
+        "name": "Batterie"
+      },
+      "update": {
+        "name": "Updates"
+      }
+    }
+  }
+}

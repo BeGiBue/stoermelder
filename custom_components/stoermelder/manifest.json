@@ -1,0 +1,15 @@
+{
+  "domain": "stoermelder",
+  "name": "Störmelder",
+  "after_dependencies": ["mobile_app", "hassio", "hacs"],
+  "codeowners": ["@BeGiBue"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "websocket_api", "repairs"],
+  "documentation": "https://github.com/BeGiBue/stoermelder",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/BeGiBue/stoermelder/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
