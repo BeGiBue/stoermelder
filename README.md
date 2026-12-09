@@ -79,3 +79,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install -r requirements_test.txt ruff
 ruff check . && pytest
 ```
+
+## Lizenz
+
+Unabhängiges Community-Projekt ohne Verbindung zu Home Assistant. Lizenz: [AGPL-3.0-only](https://github.com/BeGiBue/stoermelder/blob/main/LICENSE).
