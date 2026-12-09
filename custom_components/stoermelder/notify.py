@@ -105,7 +105,7 @@ class Notifier:
         aus war, und Meldungen, die beim Stoppen noch im Sammelfenster lagen.
         """
         for key, issue in self.coordinator.issues.items():
-            if issue.category in IMMEDIATE_CATEGORIES and not self.coordinator.is_muted(
+            if issue.category in IMMEDIATE_CATEGORIES and not self.coordinator.is_quiet(
                 key
             ):
                 self.on_new(issue)
@@ -129,7 +129,7 @@ class Notifier:
         """Neue aktive Meldung."""
         if issue.category not in IMMEDIATE_CATEGORIES:
             return
-        if self.coordinator.is_muted(issue.key):
+        if self.coordinator.is_quiet(issue.key):
             return
         if self.store.tag_for_key(issue.key) is not None:
             return
@@ -220,7 +220,7 @@ class Notifier:
             issue
             for key in self._buffer
             if (issue := self.coordinator.issues.get(key)) is not None
-            and not self.coordinator.is_muted(key)
+            and not self.coordinator.is_quiet(key)
         ]
         self._buffer.clear()
         groups: dict[tuple[str, str], list[Issue]] = {}

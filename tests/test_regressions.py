@@ -8,7 +8,7 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState, ConfigFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -354,3 +354,74 @@ async def test_removed_integration_is_forgotten(
     entry = hass.config_entries.async_get_entry(entry.entry_id)
     assert "shelly_entry" not in entry.options["entries"]
     assert hass.states.get("binary_sensor.stoermelder_shelly") is None
+
+
+async def test_unavailable_hidden_while_integration_down(
+    hass: HomeAssistant, freezer, setup_integration, monitored, device, notify_calls
+) -> None:
+    """N1: Fällt die Integration aus, zählt ihre Folgemeldung nicht mit."""
+    entity_id = add_entity(hass, monitored, "sensor", "temp", device.id)
+    hass.states.async_set(entity_id, "1")
+    await setup_integration()
+    hass.states.async_set(entity_id, "unavailable")
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 16 * 60)
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+    assert hass.states.get("sensor.stoermelder_nicht_verfuegbar").state == "1"
+    count = len(notify_calls)
+
+    monitored.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.stoermelder_nicht_verfuegbar").state == "0"
+    assert hass.states.get(TOTAL).state == "1"
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+
+    monitored.mock_state(hass, ConfigEntryState.LOADED)
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+    assert hass.states.get("sensor.stoermelder_nicht_verfuegbar").state == "1"
+    # Integrationsfehler gemeldet und behoben; die Folgemeldung kommt nicht erneut
+    titles = [c.data.get("title", "") for c in notify_calls[count:]]
+    assert titles == [
+        "Integration: Shelly",
+        "Behoben: Shelly: Einrichtung fehlgeschlagen",
+    ]
+
+
+async def test_deleted_entity_sends_no_all_clear(
+    hass: HomeAssistant, freezer, setup_integration, monitored, device, notify_calls
+) -> None:
+    """N2: Wird eine Entität gelöscht, verschwindet die Nachricht ohne „Behoben“."""
+    entity_id = add_entity(hass, monitored, "binary_sensor", "fault", device.id)
+    hass.states.async_set(entity_id, "on", {"device_class": "problem"})
+    await setup_integration()
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+    count = len(notify_calls)
+    hass.states.async_remove(entity_id)
+    er.async_get(hass).async_remove(entity_id)
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 2)
+    new = [c.data for c in notify_calls[count:]]
+    assert len(new) == 1
+    assert new[0]["message"] == "clear_notification"
+
+
+async def test_disabling_failed_integration_sends_no_all_clear(
+    hass: HomeAssistant, freezer, setup_integration, monitored, notify_calls
+) -> None:
+    """N3: Deaktivieren einer fehlerhaften Integration zieht die Nachricht zurück."""
+    await setup_integration()
+    monitored.mock_state(hass, ConfigEntryState.SETUP_ERROR)
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, BATCH_WINDOW_SECONDS + 1)
+    count = len(notify_calls)
+    await hass.config_entries.async_set_disabled_by(
+        monitored.entry_id, config_entries.ConfigEntryDisabler.USER
+    )
+    # Beim Deaktivieren entlädt HA den Eintrag und setzt NOT_LOADED.
+    monitored.mock_state(hass, ConfigEntryState.NOT_LOADED)
+    await hass.async_block_till_done()
+    new = [c.data for c in notify_calls[count:]]
+    assert len(new) == 1
+    assert new[0]["message"] == "clear_notification"
+    assert hass.states.get(TOTAL).state == "0"

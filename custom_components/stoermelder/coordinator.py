@@ -56,6 +56,7 @@ from .detectors import (
 from .detectors.scope import ScopeResolver
 from .models import Issue
 from .store import StoermelderStore
+from .util import is_watchable
 
 if TYPE_CHECKING:
     from .notify import Notifier
@@ -96,6 +97,9 @@ class StoermelderCoordinator:
         self._dirty = False
         self._rescan_unsub: CALLBACK_TYPE | None = None
         self._translations_requested: set[str] = set()
+        # Folgemeldungen einer ausgefallenen Integration: intern behalten,
+        # aber weder zählen noch melden.
+        self._suppressed: set[str] = set()
         store.issues_provider = self._issues_for_storage
 
     # ------------------------------------------------------------------ Optionen
@@ -255,7 +259,11 @@ class StoermelderCoordinator:
     def _evaluate_config_entry(self, entry_id: str) -> None:
         key = f"{Category.INTEGRATION}:{entry_id}"
         config_entry = self.hass.config_entries.async_get_entry(entry_id)
-        if config_entry is None or entry_id not in self.selected_entries:
+        if (
+            config_entry is None
+            or entry_id not in self.selected_entries
+            or not is_watchable(config_entry)
+        ):
             self._clear(key, silent=True)
             return
         if config_entry.state in integration_detector.TRANSIENT_STATES:
@@ -278,11 +286,14 @@ class StoermelderCoordinator:
                 self._clear(f"{category}:{entity_id}", silent=True)
             return
         state = self.hass.states.get(entity_id)
-        found = (
-            entity_detector.evaluate(self, entity_id, state, categories)
-            if state is not None
-            else {}
-        )
+        if state is None:
+            # Entität entfernt: Meldungen zurückziehen, nicht „behoben“.
+            if (cancel := self._pending_unavailable.pop(entity_id, None)) is not None:
+                cancel()
+            for category in ENTITY_CATEGORIES:
+                self._clear(f"{category}:{entity_id}", silent=True)
+            return
+        found = entity_detector.evaluate(self, entity_id, state, categories)
         for category in ENTITY_CATEGORIES:
             key = f"{category}:{entity_id}"
             if category not in categories:
@@ -309,6 +320,9 @@ class StoermelderCoordinator:
             if (cancel := self._pending_unavailable.pop(entity_id, None)) is not None:
                 cancel()
             self._keep(key)
+            if key in self.issues and key not in self._suppressed:
+                self._suppressed.add(key)
+                self._changed()
             return
         if issue is None:
             if (cancel := self._pending_unavailable.pop(entity_id, None)) is not None:
@@ -446,6 +460,12 @@ class StoermelderCoordinator:
             self._scan_seen.add(key)
         existing = self.issues.get(key)
         if existing is not None:
+            if key in self._suppressed:
+                # Integration läuft wieder, die Entität ist weiterhin betroffen.
+                self._suppressed.discard(key)
+                self._changed()
+                if self.notifier is not None:
+                    self.notifier.on_new(self.issues[key])
             if not existing.same_content(issue):
                 issue.since = existing.since
                 self.issues[key] = issue
@@ -468,6 +488,9 @@ class StoermelderCoordinator:
         issue = self.issues.pop(key, None)
         if issue is None:
             return
+        if key in self._suppressed:
+            self._suppressed.discard(key)
+            silent = True
         was_muted = self.store.muted_until(key) is not None
         self._changed()
         if self.notifier is None:
@@ -552,9 +575,21 @@ class StoermelderCoordinator:
         """True, wenn die Meldung stummgeschaltet ist."""
         return self.store.muted_until(key) is not None
 
+    def is_suppressed(self, key: str) -> bool:
+        """True, wenn die Meldung wegen einer ausgefallenen Integration ruht."""
+        return key in self._suppressed
+
+    def is_quiet(self, key: str) -> bool:
+        """True, wenn für die Meldung keine Nachricht rausgehen soll."""
+        return key in self._suppressed or self.is_muted(key)
+
+    def visible_issues(self) -> dict[str, Issue]:
+        """Alle Meldungen außer den ruhenden Folgemeldungen."""
+        return {k: i for k, i in self.issues.items() if k not in self._suppressed}
+
     def active_issues(self) -> list[Issue]:
-        """Nicht stummgeschaltete Meldungen."""
-        return [i for k, i in self.issues.items() if not self.is_muted(k)]
+        """Sichtbare, nicht stummgeschaltete Meldungen."""
+        return [i for k, i in self.visible_issues().items() if not self.is_muted(k)]
 
     def counts(self) -> dict[str, int]:
         """Anzahl nicht stummgeschalteter Meldungen je Kategorie."""
@@ -566,7 +601,7 @@ class StoermelderCoordinator:
     def muted_counts(self) -> dict[str, int]:
         """Anzahl stummgeschalteter Meldungen je Kategorie."""
         result = {str(c): 0 for c in Category}
-        for key, issue in self.issues.items():
+        for key, issue in self.visible_issues().items():
             if self.is_muted(key):
                 result[str(issue.category)] += 1
         return result
@@ -591,7 +626,7 @@ class StoermelderCoordinator:
         return [
             issue.as_api(self.store.muted_until(key))
             for key, issue in sorted(
-                self.issues.items(), key=lambda item: item[1].since
+                self.visible_issues().items(), key=lambda item: item[1].since
             )
         ]
 
