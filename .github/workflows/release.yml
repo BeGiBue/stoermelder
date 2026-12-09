@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version im Manifest prüfen
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          manifest=$(jq -r .version custom_components/stoermelder/manifest.json)
+          if [ "v$manifest" != "$TAG" ]; then
+            echo "::error::Tag $TAG passt nicht zur Version $manifest in manifest.json"
+            exit 1
+          fi
+
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Annotierter Tag mit Text: der Tag-Text wird zur Release-Beschreibung.
+          # Sonst erzeugt GitHub die Notizen aus den Pull Requests.
+          if [ "$(git cat-file -t "$TAG")" = "tag" ] && \
+             [ -n "$(git tag -l --format='%(contents)' "$TAG" | tr -d '[:space:]')" ]; then
+            notes=(--notes-from-tag)
+          else
+            notes=(--generate-notes)
+          fi
+          gh release create "$TAG" --verify-tag --title "Störmelder ${TAG#v}" "${notes[@]}"

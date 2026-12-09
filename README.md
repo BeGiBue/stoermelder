@@ -77,6 +77,17 @@ pip install -r requirements_test.txt ruff
 ruff check . && pytest
 ```
 
+## Release
+
+Version in `custom_components/stoermelder/manifest.json` erhöhen, dann einen annotierten Tag pushen:
+
+```bash
+git tag -a v0.2.0 -m "Beschreibung des Releases"
+git push origin v0.2.0
+```
+
+Der Workflow `Release` prüft, ob Tag und Manifest-Version übereinstimmen, und veröffentlicht das Release mit dem Tag-Text als Beschreibung. Ohne Tag-Text erzeugt GitHub die Notizen aus den Pull Requests.
+
 ## Lizenz
 
 Unabhängiges Community-Projekt ohne Verbindung zu Home Assistant. Getestet mit automatischen Tests gegen Home Assistant 2026.2.3. Badge und Push-Buttons sind noch nicht in der echten Companion App getestet. Lizenz: [AGPL-3.0-only](https://github.com/BeGiBue/stoermelder/blob/main/LICENSE).
