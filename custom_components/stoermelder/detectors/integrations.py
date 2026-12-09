@@ -33,7 +33,7 @@ def evaluate(hass: HomeAssistant, entry: ConfigEntry) -> Issue | None:
     return Issue(
         category=Category.INTEGRATION,
         ref=entry.entry_id,
-        title=f"{entry.title} – {text.split(':')[0]}",
+        title=f"{entry.title}: {text.split(':')[0]}",
         detail=text,
         entry_id=entry.entry_id,
         domain=entry.domain,

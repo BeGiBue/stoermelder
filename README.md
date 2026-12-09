@@ -1,6 +1,6 @@
 # Störmelder
 
-Störmelder sammelt alle Statusmeldungen deiner Home-Assistant-Installation an einer Stelle, schickt sie als Push-Nachricht an die Companion App und zeigt sie in einem Badge mit Popup im Dashboard-Header.
+Störmelder sammelt die Statusmeldungen deiner Home-Assistant-Installation an einer Stelle. Neue Probleme kommen als Push-Nachricht in die Companion App, und ein Badge im Dashboard-Header zeigt alle offenen Meldungen in einem Popup.
 
 ## Was überwacht wird
 
@@ -13,7 +13,7 @@ Störmelder sammelt alle Statusmeldungen deiner Home-Assistant-Installation an e
 | Batterie | Geräteklasse `battery` unter der Schwelle (Standard 20 %) oder „niedrig“ | Tageszusammenfassung |
 | Updates | `update.*` (Core, OS, Supervisor, Add-ons, HACS, Firmware) und bestätigte Zählsensoren, z. B. TouchKio-Pakete | Tageszusammenfassung |
 
-Fällt eine ganze Integration aus, meldet Störmelder nur die Integration, nicht zusätzlich jede ihrer Entitäten. Mehr als drei Sofort-Meldungen derselben Integration innerhalb von 30 Sekunden kommen als eine Nachricht.
+Fällt eine ganze Integration aus, meldet Störmelder nur die Integration und nicht jede ihrer Entitäten einzeln. Kommen innerhalb von 30 Sekunden mehr als drei Sofort-Meldungen derselben Integration, fasst Störmelder sie in einer Nachricht zusammen.
 
 ## Installation
 
@@ -21,22 +21,21 @@ Fällt eine ganze Integration aus, meldet Störmelder nur die Integration, nicht
 2. „Störmelder“ herunterladen und Home Assistant neu starten.
 3. Einstellungen → Geräte & Dienste → Integration hinzufügen → „Störmelder“.
 
-Voraussetzung: Home Assistant 2026.2 oder neuer.
+Du brauchst Home Assistant 2026.2 oder neuer.
 
 ## Einrichtung
 
-1. **Integrationen wählen**: Alle sind vorausgewählt. Was du abwählst, gilt als „nicht überwachen“.
-2. **Benachrichtigung**: einen oder mehrere `notify.mobile_app_*`-Dienste, die Uhrzeit der Tageszusammenfassung und den Pfad des Dashboards, auf dem der Badge liegt (z. B. `/lovelace/0`).
+Im ersten Schritt wählst du die Integrationen. Alle sind vorausgewählt; was du abwählst, überwacht Störmelder nicht. Im zweiten Schritt legst du fest, an welche `notify.mobile_app_*`-Dienste die Nachrichten gehen, wann die Tageszusammenfassung kommt und auf welchem Dashboard der Badge liegt (z. B. `/lovelace/0`).
 
-Alles Weitere steht im Options-Dialog (Integration → Konfigurieren): Integrationen, Geräte ausschließen, Wartezeit und Batterie-Schwelle, Update-Quellen, Benachrichtigung.
+Später änderst du alles im Options-Dialog (Integration → Konfigurieren). Dort kannst du auch einzelne Geräte ausschließen, Wartezeit und Batterie-Schwelle anpassen und Update-Quellen ein- oder ausschalten.
 
 ### Neue Integrationen und Update-Sensoren
 
-Kommt eine neue Integration dazu, legt Störmelder einen Eintrag unter **Einstellungen → Reparaturen** an: „Überwachen“ oder „Nicht überwachen“. Genauso fragt Störmelder bei Sensoren nach, die nach einem Update-Zähler aussehen (Name enthält „update“, „upgrade“ oder „Aktualisierung“). Erst nach deiner Bestätigung zählt ein Wert über 0 als Update.
+Kommt eine neue Integration dazu, fragt Störmelder unter Einstellungen → Reparaturen, ob sie überwacht werden soll. Dieselbe Frage kommt für Sensoren, deren Name „update“, „upgrade“ oder „Aktualisierung“ enthält und die nach einem Update-Zähler aussehen. Erst wenn du zustimmst, gilt ein Wert über 0 als verfügbares Update.
 
 ## Badge im Dashboard
 
-Der Badge wird automatisch geladen. Im Dashboard-Editor unter „Badge hinzufügen“ → „Störmelder“ wählen oder per YAML:
+Das Badge-Modul lädt Störmelder selbst, du musst keine Ressource anlegen. Im Dashboard-Editor wählst du unter „Badge hinzufügen“ den Eintrag „Störmelder“, oder du trägst ihn per YAML ein:
 
 ```yaml
 badges:
@@ -44,15 +43,13 @@ badges:
     show_when_ok: false  # optional; true zeigt den Badge auch ohne Meldungen
 ```
 
-Ein Klick öffnet das Popup mit allen Meldungen, nach Kategorie gruppiert. Ein Klick auf eine Meldung führt zur passenden Seite in Home Assistant. Admins können jede Meldung 24 h stummschalten oder die Stummschaltung aufheben.
+Ein Klick auf den Badge öffnet das Popup mit allen Meldungen, nach Kategorie gruppiert. Jede Meldung verlinkt auf die passende Seite in Home Assistant. Admins können eine Meldung im Popup für 24 Stunden stummschalten oder die Stummschaltung wieder aufheben.
 
 ## Push-Nachrichten
 
-- **Sofort**: Integrationsfehler, Gerätefehler, Reparaturen, nicht verfügbare Entitäten. Buttons: „24 h stummschalten“ und „Home Assistant öffnen“ (öffnet das Dashboard mit geöffnetem Popup).
-- **Entwarnung**: Ist ein Problem behoben, ersetzt „Behoben: …“ die ursprüngliche Nachricht.
-- **Tageszusammenfassung**: Batterie und Updates zur eingestellten Uhrzeit, nur wenn es etwas zu melden gibt.
+Integrationsfehler, Gerätefehler, Reparaturen und nicht verfügbare Entitäten meldet Störmelder sofort. Jede dieser Nachrichten hat zwei Buttons: „24 h stummschalten“ und „Home Assistant öffnen“. Der zweite öffnet das Dashboard mit bereits geöffnetem Popup.
 
-Nach einem Neustart werden bereits gemeldete Probleme nicht erneut gemeldet.
+Ist ein Problem behoben, ersetzt eine Nachricht „Behoben: …“ die ursprüngliche. Batterie- und Update-Meldungen kommen gesammelt zur eingestellten Uhrzeit, aber nur, wenn es etwas zu melden gibt. Nach einem Neustart meldet Störmelder bekannte Probleme nicht noch einmal.
 
 ## Entitäten
 
@@ -62,13 +59,13 @@ Nach einem Neustart werden bereits gemeldete Probleme nicht erneut gemeldet.
 | `sensor.stoermelder_integrationen`, `_geraetefehler`, `_reparaturen`, `_nicht_verfuegbar`, `_batterie`, `_updates` | Anzahl je Kategorie; Attribut `muted` |
 | `binary_sensor.stoermelder_<integration>` | an, wenn die Integration oder eine ihrer Entitäten eine offene Meldung hat |
 
-Die Attribute werden nicht im Recorder gespeichert.
+Der Recorder speichert nur die Zustände, nicht die Attribute.
 
 ## WebSocket-API
 
 | Befehl | Parameter |
 | --- | --- |
-| `stoermelder/subscribe` | – (liefert die Liste und danach jede Änderung) |
+| `stoermelder/subscribe` | keine; liefert die Liste und danach jede Änderung |
 | `stoermelder/mute` | `key`, optional `hours` (Standard 24), nur Admins |
 | `stoermelder/unmute` | `key`, nur Admins |
 
@@ -82,4 +79,4 @@ ruff check . && pytest
 
 ## Lizenz
 
-Unabhängiges Community-Projekt ohne Verbindung zu Home Assistant. Lizenz: [AGPL-3.0-only](https://github.com/BeGiBue/stoermelder/blob/main/LICENSE).
+Unabhängiges Community-Projekt ohne Verbindung zu Home Assistant. Getestet mit automatischen Tests gegen Home Assistant 2026.2.3. Badge und Push-Buttons sind noch nicht in der echten Companion App getestet. Lizenz: [AGPL-3.0-only](https://github.com/BeGiBue/stoermelder/blob/main/LICENSE).

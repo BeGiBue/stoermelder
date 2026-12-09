@@ -10,7 +10,7 @@
       },
       "notify": {
         "title": "Notifications",
-        "description": "Push notifications are sent through the Companion app. The dashboard path is where the “Open Home Assistant” button leads; put the Störmelder badge there.",
+        "description": "Push notifications are sent through the Companion app. The dashboard path is where the \"Open Home Assistant\" button leads; put the Störmelder badge there.",
         "data": {
           "notify_services": "Notification services",
           "digest_time": "Daily summary time",
