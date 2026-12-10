@@ -17,9 +17,15 @@ Fällt eine ganze Integration aus, meldet Störmelder nur die Integration und ni
 
 ## Installation
 
-1. HACS → Integrationen → ⋮ → Benutzerdefinierte Repositories → `https://github.com/BeGiBue/stoermelder`, Typ „Integration“.
-2. „Störmelder“ herunterladen und Home Assistant neu starten.
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → „Störmelder“.
+1. Repository im Marketplace öffnen und „Störmelder“ installieren:
+
+   [![Im Marketplace öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=BeGiBue&repository=stoermelder&category=integration)
+
+   Ohne Button: Einstellungen → Marketplace, oben rechts „Add from link“ und `BeGiBue/stoermelder` eintragen. Der Marketplace braucht dafür eine Verbindung zu GitHub. Vor Home Assistant 2026.11 führt derselbe Button zu HACS.
+2. Home Assistant neu starten, wenn der Marketplace unter Reparaturen dazu auffordert.
+3. Integration hinzufügen:
+
+   [![Integration hinzufügen](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=stoermelder)
 
 Du brauchst Home Assistant 2026.2 oder neuer.
 
